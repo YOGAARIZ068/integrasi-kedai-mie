@@ -5,8 +5,8 @@ from fastapi.middleware.cors import CORSMiddleware
 from pydantic import BaseModel
 from typing import Optional
 from datetime import datetime, timedelta, timezone
-from jose import JWTError, jwt
-from passlib.context import CryptContext
+from jose import JWTError, jwt # pyright: ignore[reportMissingModuleSource]
+from passlib.context import CryptContext # type: ignore
 
 
 
