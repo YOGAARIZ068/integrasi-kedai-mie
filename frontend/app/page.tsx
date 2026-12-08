@@ -51,25 +51,70 @@ const SPICE_LEVELS = [
   { value: 'Level 8', n: 8 },
 ];
 
-/* Kategori ditebak dari nama/deskripsi menu (backend belum punya field kategori) */
+/* Kategori ditebak dari nama/deskripsi menu */
 const CATEGORIES = [
-  { id: 'semua', label: 'Semua', emoji: '🍽️', test: (_: string) => true },
-  { id: 'mie', label: 'Mie', emoji: '🍜', test: (s: string) => /\bmie?\b|mi\s/.test(s) },
-  { id: 'dimsum', label: 'Dimsum', emoji: '🥟', test: (s: string) => /dimsum|pangsit|siomay|hakau|ceker|lumpia/.test(s) },
-  { id: 'camilan', label: 'Camilan', emoji: '🍤', test: (s: string) => /udang|keju|goreng|tahu|kentang|camilan|crispy/.test(s) },
-  { id: 'minuman', label: 'Minuman', emoji: '🧋', test: (s: string) => /\bes\b|teh|jeruk|kopi|susu|jus|minum|soda|lemon/.test(s) },
+  { id: 'semua', label: 'Semua', emoji: '🍽️', test: (_name: string, _desc: string) => true },
+  { id: 'mie', label: 'Mie', emoji: '🍜', test: (name: string) => /\bmie?\b|mi\s/.test(name) },
+  { id: 'dimsum', label: 'Dimsum', emoji: '🥟', test: (name: string, desc: string) => !/\bmie?\b|mi\s/.test(name) && /dimsum|pangsit|siomay|hakau|ceker|lumpia/.test(`${name} ${desc}`) },
+  { id: 'camilan', label: 'Camilan', emoji: '🍤', test: (name: string, desc: string) => !/\bmie?\b|mi\s/.test(name) && /udang|keju|goreng|tahu|kentang|camilan|crispy/.test(`${name} ${desc}`) },
+  { id: 'minuman', label: 'Minuman', emoji: '🧋', test: (name: string, desc: string) => /\bes\b|teh|jeruk|kopi|susu|jus|minum|soda|lemon/.test(`${name} ${desc}`) },
 ] as const;
 type CategoryId = (typeof CATEGORIES)[number]['id'];
 
 const emojiFor = (item: StockItem) => {
-  const s = `${item.name ?? ''} ${item.description ?? ''}`.toLowerCase();
-  if (/\bes\b|teh|jeruk|kopi|susu|jus|minum|soda|lemon/.test(s)) return '🧋';
-  if (/udang/.test(s)) return '🍤';
-  if (/dimsum|pangsit|siomay|hakau|ceker/.test(s)) return '🥟';
-  if (/ayam/.test(s) && !/\bmie?\b|mi\s/.test(s)) return '🍗';
-  if (/\bmie?\b|mi\s/.test(s)) return '🍜';
+  const name = (item.name ?? '').toLowerCase();
+  const full = `${name} ${item.description ?? ''}`.toLowerCase();
+  if (/\bmie?\b|mi\s/.test(name)) return '🍜';
+  if (/\bes\b|teh|jeruk|kopi|susu|jus|minum|soda|lemon/.test(full)) return '🧋';
+  if (/udang/.test(full)) return '🍤';
+  if (/dimsum|pangsit|siomay|hakau|ceker/.test(full)) return '🥟';
+  if (/ayam/.test(full)) return '🍗';
   return '🍽️';
 };
+
+/* Pemetaan foto produk realistis di folder public/images/ */
+const imageFor = (item: StockItem): string => {
+  const name = (item.name ?? '').toLowerCase();
+  const full = `${name} ${item.description ?? ''}`.toLowerCase();
+
+  if (/\bmie?\b|mi\s/.test(name)) {
+    if (/setan|gurih|asin|suit/.test(name)) return '/images/mi-setan.jpg';
+    return '/images/mi-iblis.jpg';
+  }
+  if (/udang|keju/.test(full)) return '/images/udang-keju.jpg';
+  if (/\bes\b|gobak|teklek|sluku|petak|teh|jeruk|kopi|susu|jus|minum|soda|lemon/.test(full)) {
+    return '/images/es-gobak-sodor.jpg';
+  }
+  if (/dimsum|pangsit|siomay|hakau|ceker|lumpia/.test(full)) return '/images/udang-keju.jpg';
+  return '/images/mi-setan.jpg';
+};
+
+function ProductThumb({
+  item,
+  imgClassName,
+  fallbackClassName,
+}: {
+  item: StockItem;
+  imgClassName: string;
+  fallbackClassName: string;
+}) {
+  const src = imageFor(item);
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+
+  if (failedSrc === src) {
+    return <span className={fallbackClassName}>{emojiFor(item)}</span>;
+  }
+
+  return (
+    <img
+      src={src}
+      alt={item.name ?? 'Foto menu'}
+      onError={() => setFailedSrc(src)}
+      className={imgClassName}
+      loading="lazy"
+    />
+  );
+}
 
 const HERO_SLIDES = [
   { tag: 'Hot & Pedas', title: 'Mie Pedas yang Bikin Nagih!', sub: 'Dimasak dadakan, level pedasnya kamu yang atur.', big: '🍜', side: ['🌶️', '🥟'] },
@@ -506,9 +551,11 @@ export default function FoodOrderDashboardPage() {
     const q = searchQuery.trim().toLowerCase();
     const cat = CATEGORIES.find((c) => c.id === category)!;
     return records.filter((r) => {
-      const text = `${r.item.name ?? ''} ${r.item.description ?? ''}`.toLowerCase();
+      const itemName = (r.item.name ?? '').toLowerCase();
+      const itemDesc = (r.item.description ?? '').toLowerCase();
+      const text = `${itemName} ${itemDesc}`;
       if (q && !String(r.id).includes(q) && !text.includes(q)) return false;
-      if (!cat.test(text)) return false;
+      if (!cat.test(itemName, itemDesc)) return false;
       if (onlyAvailable && (r.item.Umur ?? 0) <= 0) return false;
       return true;
     });
@@ -711,13 +758,17 @@ export default function FoodOrderDashboardPage() {
                           style={{ animationDelay: `${Math.min(i, 8) * 60}ms` }}
                         >
                           <div className="relative grid aspect-[4/3] place-items-center overflow-hidden rounded-xl bg-gradient-to-br from-[#fff1e6] to-[#ffdcc6]">
-                            <span className="text-5xl transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110 md:text-7xl">{emojiFor(rec.item)}</span>
-                            {badge && <span className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold ${badge.cls}`}>{badge.text}</span>}
+                            <ProductThumb
+                              item={rec.item}
+                              imgClassName="h-full w-full object-cover transition-transform duration-300 group-hover:scale-105"
+                              fallbackClassName="text-5xl transition-transform duration-300 group-hover:-rotate-6 group-hover:scale-110 md:text-7xl"
+                            />
+                            {badge && <span className={`absolute left-2 top-2 rounded-md px-1.5 py-0.5 text-[10px] font-extrabold shadow-sm ${badge.cls}`}>{badge.text}</span>}
                             <button
                               type="button"
                               onClick={() => setFavorites((f) => (fav ? f.filter((x) => x !== rec.id) : [...f, rec.id]))}
                               aria-label={fav ? 'Hapus dari favorit' : 'Tambah ke favorit'}
-                              className={`press absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-white/90 ${fav ? 'text-[#e8461e]' : 'text-[#8a776c]'}`}
+                              className={`press absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full bg-white/90 shadow-sm ${fav ? 'text-[#e8461e]' : 'text-[#8a776c]'}`}
                             >
                               <span key={String(fav)} className={fav ? 'pop' : ''}><Icon name="heart" className="h-4 w-4" filled={fav} /></span>
                             </button>
@@ -795,7 +846,13 @@ export default function FoodOrderDashboardPage() {
                   <ul className="max-h-80 space-y-3 overflow-y-auto pr-1">
                     {cart.map((entry, idx) => (
                       <li key={`${entry.record.id}-${entry.spicyLevel}-${entry.note}`} className="slide-in flex items-center gap-3">
-                        <span className="grid h-14 w-14 shrink-0 place-items-center rounded-xl bg-[#fff1e6] text-3xl">{emojiFor(entry.record.item)}</span>
+                        <span className="grid h-14 w-14 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#fff1e6] text-3xl">
+                          <ProductThumb
+                            item={entry.record.item}
+                            imgClassName="h-full w-full object-cover"
+                            fallbackClassName="text-3xl"
+                          />
+                        </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-bold">{entry.record.item.name}</p>
                           <p className="truncate text-[11px] text-[#e8461e]">{entry.spicyLevel}{entry.note ? `, ${entry.note}` : ''}</p>
@@ -1007,7 +1064,13 @@ export default function FoodOrderDashboardPage() {
                     {records.length === 0 && <li className="p-6 text-sm text-[#8a776c]">Belum ada menu. Isi form untuk menambahkan yang pertama.</li>}
                     {records.map((rec) => (
                       <li key={rec.id} className={`flex items-center gap-3 px-4 py-3 transition-colors ${rec.id === selectedId ? 'bg-[#fff1e6]' : ''}`}>
-                        <span className="grid h-11 w-11 shrink-0 place-items-center rounded-xl bg-[#fdf4ec] text-2xl">{emojiFor(rec.item)}</span>
+                        <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-xl bg-[#fdf4ec] text-2xl">
+                          <ProductThumb
+                            item={rec.item}
+                            imgClassName="h-full w-full object-cover"
+                            fallbackClassName="text-2xl"
+                          />
+                        </span>
                         <div className="min-w-0 flex-1">
                           <p className="truncate text-sm font-bold">#{rec.id} {rec.item.name ?? '-'}</p>
                           <p className="text-xs text-[#8a776c]">{formatRupiah(rec.item.price)}, stok {rec.item.Umur ?? 0}</p>
